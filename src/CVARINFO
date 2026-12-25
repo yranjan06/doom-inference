@@ -1,0 +1,13 @@
+server string moe_prompt = "";
+server string moe_prompt_ids = "";
+server int moe_max_tokens = 16;
+server float moe_budget_ms = 20.0;
+server int moe_cache_mb = 3072;
+server bool moe_debug = false;
+server bool moe_autorun = false;
+server int moe_cache_slots = 0;
+server bool moe_hud = true;
+server string moe_prompt_text = "";
+server bool moe_walk = true;
+server string moe_ban_ids = "";
+server float moe_walk_speed = 1.2;
