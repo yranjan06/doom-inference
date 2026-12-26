@@ -1,0 +1,9 @@
+build/
+iwad/
+.venv/
+__pycache__/
+*.pyc
+*.pk3
+*.gguf
+*.mp4
+*.log
