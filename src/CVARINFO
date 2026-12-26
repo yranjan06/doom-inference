@@ -13,3 +13,5 @@ server noarchive string moe_ban_ids = "";
 server noarchive float moe_walk_speed = 1.2;
 server noarchive bool moe_think = false;
 server noarchive bool moe_autotoktest = false;
+server noarchive bool moe_stop_para = true;
+server noarchive string moe_stop_ids = "124895 124900";

@@ -24,6 +24,7 @@ class MoeRunner : StaticEventHandler
     {
         if(e.Name ~== "moe") Start();
         else if(e.Name ~== "moe_toktest") TokTest();
+        else if(e.Name ~== "moe_stoptest") StopTest();
         else if(e.Name ~== "moe_cancel" && mode!=0) { mode=0; Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_CANCELLED"); }
     }
 
@@ -44,6 +45,17 @@ class MoeRunner : StaticEventHandler
             Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"%s",line);
         }
         Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_TOKTEST_DONE %d strings in %.0f ms",cases.Size(),MSTimeF()-t0);
+    }
+
+    ui void StopTest()
+    {
+        reply="\nDoom is a 1993 game.  \n\n**Answer:** Doom is";
+        bool cut=EndParagraph();
+        Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_STOPTEST cut=%d reply=[%s]",cut,reply);
+        reply="\n\nstill going";
+        cut=EndParagraph();
+        Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_STOPTEST2 cut=%d reply=[%s]",cut,reply);
+        reply="";
     }
 
     ui bool ReadPrompt()
@@ -112,7 +124,7 @@ class MoeRunner : StaticEventHandler
         {
             autoChecked=true;
             Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"Doom MoE: moe_prompt \"your question\"; ask");
-            if(CVar.GetCVar('moe_autotoktest').GetBool()) TokTest();
+            if(CVar.GetCVar('moe_autotoktest').GetBool()) { TokTest(); StopTest(); }
             if(CVar.GetCVar('moe_autorun').GetBool()) Start();
         }
         RunSlice(clamp(CVar.GetCVar('moe_budget_ms').GetFloat(),0.5,1000.0));
@@ -251,9 +263,11 @@ class MoeRunner : StaticEventHandler
                     if(generated==0) firstTokenAt=MSTimeF();
                     Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_TOK %d %d %.17g",generated,id,model.nextValue);
                     outIds.Push(id);
-                    if(id!=model.nEOS) reply=reply..model.Decode(id);
+                    bool endNow=IsStopId(id);
+                    if(!endNow) reply=reply..model.Decode(id);
                     generated++;
-                    if(id==model.nEOS || generated>=maxTokens) Finish();
+                    if(!endNow && CVar.GetCVar('moe_stop_para').GetBool() && EndParagraph()) endNow=true;
+                    if(endNow || generated>=maxTokens) Finish();
                     else { position++; model.StartToken(id,position,true); }
                 }
             }
@@ -266,6 +280,36 @@ class MoeRunner : StaticEventHandler
             Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE: token %d/%d, layer %d, hits %d misses %d",position+1,pids.Size()+maxTokens,model.layer,model.hits,model.misses);
             lastReport=MSTimeF();
         }
+    }
+
+    // end-of-turn tokens: the model's EOS plus moe_stop_ids (default <|endoftext|> <|im_end|>)
+    ui bool IsStopId(int id)
+    {
+        if(id==model.nEOS) return true;
+        Array<string> ss;
+        CVar.GetCVar('moe_stop_ids').GetString().Split(ss," ",TOK_SKIPEMPTY);
+        for(int i=0;i<ss.Size();i++) if(ss[i].ToInt()==id) return true;
+        return false;
+    }
+
+    // LFM2.5 often skips <|im_end|> and starts a new block ("**Answer:** ...") after its answer.
+    // A blank line after some text ends the reply; the text after it is dropped.
+    ui bool EndParagraph()
+    {
+        int n=reply.Length(), start=0;
+        while(start<n)
+        {
+            int c=reply.ByteAt(start);
+            if(c!=10 && c!=13 && c!=32 && c!=9) break;
+            start++;
+        }
+        if(start>=n) return false;
+        int at=reply.IndexOf("\n\n",start);
+        if(at<0) return false;
+        while(at>start && (reply.ByteAt(at-1)==32 || reply.ByteAt(at-1)==9)) at--;
+        reply=reply.Mid(start,at-start);
+        Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_STOP blank line after the answer");
+        return true;
     }
 
     ui void Finish()
