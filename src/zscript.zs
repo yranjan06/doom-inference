@@ -1,5 +1,6 @@
 version "4.14"
 #include "engine.zs"
+#include "tok.zs"
 
 // Console front end and scheduler. Inference runs in short slices on UI ticks and
 // rendered frames, so the game keeps playing while the model thinks.
@@ -11,6 +12,7 @@ class MoeRunner : StaticEventHandler
 {
     ui MoeEngine model;
     ui Array<int> pids;
+    ui MoeTok tok;
     ui Array<int> outIds;
     ui int mode, position, generated, maxTokens;
     ui bool autoChecked, debug;
@@ -21,7 +23,27 @@ class MoeRunner : StaticEventHandler
     override void ConsoleProcess(ConsoleEvent e)
     {
         if(e.Name ~== "moe") Start();
+        else if(e.Name ~== "moe_toktest") TokTest();
         else if(e.Name ~== "moe_cancel" && mode!=0) { mode=0; Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_CANCELLED"); }
+    }
+
+    // encode every test string from tok/tests.txt and print the ids, to compare with Hugging Face
+    ui void TokTest()
+    {
+        if(tok==null) tok=MoeTok.Create();
+        int lump=Wads.CheckNumForFullName("tok/tests.txt");
+        if(tok==null || lump<0) { Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_ERROR tokenizer test lumps missing"); return; }
+        Array<string> cases;
+        Wads.ReadLump(lump).Split(cases,String.Format("%c",1),TOK_KEEPEMPTY);
+        double t0=MSTimeF();
+        for(int c=0;c<cases.Size();c++)
+        {
+            tok.Encode(cases[c]);
+            string line=String.Format("MOE_TOKTEST %d",c);
+            for(int i=0;i<tok.ids.Size();i++) line.AppendFormat(" %d",tok.ids[i]);
+            Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"%s",line);
+        }
+        Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_TOKTEST_DONE %d strings in %.0f ms",cases.Size(),MSTimeF()-t0);
     }
 
     ui bool ReadPrompt()
@@ -37,9 +59,21 @@ class MoeRunner : StaticEventHandler
         else
         {
             string text=CVar.GetCVar('moe_prompt').GetString();
-            if(model.nV!=256) { Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_ERROR this model needs moe_prompt_ids (no tokenizer yet)"); return false; }
-            pids.Push(model.nBOS);
-            for(int i=0;i<int(text.Length());i++) pids.Push(text.ByteAt(i));
+            if(model.nV==256)
+            {
+                // tiny test model: byte vocab
+                pids.Push(model.nBOS);
+                for(int i=0;i<int(text.Length());i++) pids.Push(text.ByteAt(i));
+                return pids.Size()>0;
+            }
+            if(tok==null) tok=MoeTok.Create();
+            if(tok==null) { Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_ERROR no tokenizer lumps (tok/*): load the -tok.pk3 or set moe_prompt_ids"); return false; }
+            double t0=MSTimeF();
+            tok.Encode(MoeTok.ChatPrompt(text,CVar.GetCVar('moe_think').GetBool()));
+            string line="";
+            for(int i=0;i<tok.ids.Size();i++) { pids.Push(tok.ids[i]); line.AppendFormat(" %d",tok.ids[i]); }
+            Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_PROMPT_IDS%s",line);
+            Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"MOE_TOKENIZE %d tokens in %.1f ms (inside Doom)",tok.ids.Size(),MSTimeF()-t0);
         }
         return pids.Size()>0;
     }
@@ -77,7 +111,8 @@ class MoeRunner : StaticEventHandler
         if(!autoChecked && gamestate==GS_LEVEL)
         {
             autoChecked=true;
-            Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"Doom MoE: moe_prompt_ids \"...\" then moe");
+            Console.PrintfEx(PRINT_HIGH|PRINT_NONOTIFY,"Doom MoE: moe_prompt \"your question\"; ask");
+            if(CVar.GetCVar('moe_autotoktest').GetBool()) TokTest();
             if(CVar.GetCVar('moe_autorun').GetBool()) Start();
         }
         RunSlice(clamp(CVar.GetCVar('moe_budget_ms').GetFloat(),0.5,1000.0));

@@ -10,7 +10,7 @@ GGUF="${GGUF:-$HOME/Downloads/moe-phase0/models/LFM2.5-8B-A1B-e3k-A-from-q8_0.gg
 log() { echo "$*" | tee -a "$REPORT"; }
 avail_gb() { awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo; }
 need_ram() {  # need_ram <GB> <step name>
-  if [ "$(avail_gb)" -lt "$1" ]; then
+  if [ "$(avail_gb)" -lt "${MIN_RAM_GB:-$1}" ]; then
     log "only $(avail_gb) GB RAM free, $2 needs ~$1 GB. Close the browser / VS Code / other apps, then run: bash laptop_run.sh"
     exit 1
   fi
@@ -88,6 +88,10 @@ PROMPT="${PROMPT:-What is Doom? Answer in one sentence.}"
 # LFM2.5 re-opens <think> even after an empty think block; banning <think>/</think> makes it answer directly.
 # THINK=1 lets it think (much longer runs).
 if [ "${THINK:-0}" = "1" ]; then BAN=""; else BAN="124901 124902"; fi
+# tokenizer lumps, so Doom can turn text into ids itself (needs build/tokenizer.json, saved once from HF)
+if [ ! -f build/lfm25-tok.pk3 ] && [ -f build/tokenizer.json ]; then
+  python3 tools/bpe_ref.py build/tokenizer.json --export build/lfm25-tok.pk3 --tests build/tok_expected.json 2>&1 | tee -a "$REPORT"
+fi
 IDS=$(python3 tools/tok.py "$PROMPT")
 log "prompt ids: $IDS"
 if [ "${CHECK:-0}" = "1" ]; then
@@ -106,6 +110,8 @@ need_ram 2 "Doom"
 CACHE_MB=${CACHE_MB:-$(awk '/MemAvailable/{m=int($2/1024)-2000; if(m>2500)m=2500; if(m<400)m=400; print m}' /proc/meminfo)}
 log "expert cache: ${CACHE_MB} MB (from free RAM)"
 FILES=""; for f in build/lfm25-*.pk3; do FILES="$FILES --file $f"; done
+# DOOM_TOK=1: Doom tokenizes the prompt itself (moe_prompt_ids left empty); else Python's ids are passed in
+if [ "${DOOM_TOK:-0}" = "1" ] && [ -f build/lfm25-tok.pk3 ]; then PIDS=""; log "tokenizer: inside Doom"; else PIDS="$IDS"; log "tokenizer: Python (tools/tok.py)"; fi
 WIN="--window"; VIEW="--width 640 --height 480 --maxfps 35"; SLICE="${BUDGET:-20}"
 REC=""
 if [ "${RECORD:-0}" = "1" ]; then
@@ -119,11 +125,16 @@ elif [ "${HEADLESS:-0}" = "1" ]; then
   log "headless: no Doom window (xvfb), view: $VIEW, slice ${SLICE} ms"
 fi
 python3 tools/run_doom.py $WIN $VIEW $REC --gzdoom "$GZ" --iwad "$IWAD" --file build/moe.pk3 $FILES --cvar moe_budget_ms=$SLICE \
-  --cvar moe_autorun=1 --cvar "moe_prompt_ids=$IDS" --cvar "moe_prompt_text=$PROMPT" --cvar "moe_ban_ids=$BAN" --cvar moe_max_tokens=$MAX_TOKENS --cvar moe_cache_mb=$CACHE_MB \
+  --cvar moe_autorun=1 --cvar "moe_prompt_ids=$PIDS" --cvar "moe_prompt=$PROMPT" --cvar "moe_prompt_text=$PROMPT" --cvar "moe_ban_ids=$BAN" --cvar moe_max_tokens=$MAX_TOKENS --cvar moe_cache_mb=$CACHE_MB \
   --done MOE_DONE --log "$PWD/build/real_laptop.log" --timeout 3600 2>&1 | tee -a "$REPORT"
 journalctl --since "-60 min" 2>/dev/null | grep -i -E "earlyoom.*(SIGTERM|SIGKILL)|out of memory" | tail -3 | tee -a "$REPORT"
 DOOM=$(grep -o 'MOE_DONE ids=.*' build/real_laptop.log | cut -d= -f2)
 grep -o 'MOE_TEXT .*' build/real_laptop.log | tee -a "$REPORT"
+DIDS=$(grep -o 'MOE_PROMPT_IDS .*' build/real_laptop.log | head -1 | cut -d' ' -f2-)
+if [ -n "$DIDS" ]; then
+  grep -o 'MOE_TOKENIZE .*' build/real_laptop.log | tee -a "$REPORT"
+  if [ "$DIDS" = "$IDS" ]; then log "tokenizer check: Doom ids == Hugging Face ids"; else log "tokenizer check: MISMATCH doom=[$DIDS] hf=[$IDS]"; fi
+fi
 if [ -n "$REC" ] && [ -f build/doom_moe_raw.mp4 ]; then
   python3 tools/make_video.py build/doom_moe_raw.mp4 --log build/real_laptop.log --seconds "${VIDEO_SECONDS:-90}" --out build/doom_moe_fast.mp4 2>&1 | tee -a "$REPORT"
 fi

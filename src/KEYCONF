@@ -1,2 +1,4 @@
 alias moe "event moe"
 alias moe_cancel "event moe_cancel"
+alias moe_toktest "event moe_toktest"
+alias ask "moe_prompt_ids \"\"; event moe"
