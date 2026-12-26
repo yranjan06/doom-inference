@@ -123,7 +123,7 @@ slice), `moe_max_tokens`, `moe_prompt_ids`, `moe_prompt_text` (shown on the HUD)
 
 ## Credits
 
-- doollm (an LLM running inside Doom) gave the idea of using Doom as an inference runtime.
+- doollm by Karthik Ramanathan (an LLM running inside Doom) gave the idea of using Doom as an inference runtime, and the runner structure (time-sliced RunSlice loop, console/overlay event handling) is adapted from it. The MoE engine, expert streaming, cache, tokenizer and HUD are new.
 - LiquidAI for LFM2.5-8B-A1B and the LFM2-MoE architecture.
 - GZDoom (ZScript and its JIT) and Freedoom.
 - llama.cpp / gguf-py for the GGUF format.
