@@ -1,4 +1,9 @@
 # Doom MoE
+**Demo:** typing a question into Doom's console, then LFM2.5-8B-A1B answers inside the game (clock on screen is real time, video is sped up)
+
+
+https://github.com/user-attachments/assets/89294ef4-0266-438d-90df-4da7120abb26
+
 
 LFM2-MoE inference inside Doom (GZDoom 4.14, ZScript). Routed experts stay in the model's pk3 files and are
 read into a fixed-size RAM cache only when the router picks them. Built and tested first on a cloud server
